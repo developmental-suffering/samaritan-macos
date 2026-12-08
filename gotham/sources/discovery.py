@@ -1,18 +1,29 @@
 from __future__ import annotations
 
 import ctypes
+import json
+import re
+import shutil
+import subprocess
 import sys
 import threading
 import uuid
-from ctypes import POINTER, WINFUNCTYPE, byref, c_void_p
 from dataclasses import dataclass
 
 import cv2
 
 from .. import config
 
-
 DEVICE_LOCK = threading.RLock()
+_IS_WINDOWS = sys.platform == "win32"
+_IS_MACOS = sys.platform == "darwin"
+
+# WINFUNCTYPE only exists on Windows; importing it unconditionally breaks the
+# whole application on macOS before a camera is ever opened.
+if _IS_WINDOWS:
+    from ctypes import POINTER, WINFUNCTYPE, byref, c_void_p
+else:
+    from ctypes import POINTER, byref, c_void_p
 
 
 @dataclass
@@ -27,7 +38,11 @@ class CameraInfo:
 
     @property
     def backend(self) -> str:
-        return "MSMF" if self.msmf_index is not None else "DSHOW"
+        if _IS_MACOS:
+            return "AVFOUNDATION"
+        if self.msmf_index is not None:
+            return "MSMF"
+        return "DSHOW"
 
 
 def open_camera(info: "CameraInfo | int", width: int | None = None, height: int | None = None) -> cv2.VideoCapture:
@@ -35,13 +50,18 @@ def open_camera(info: "CameraInfo | int", width: int | None = None, height: int 
         info = CameraInfo(info, f"Camera {info}")
     with DEVICE_LOCK:
         cap = None
-        if info.msmf_index is not None:
-            cap = cv2.VideoCapture(info.msmf_index, cv2.CAP_MSMF)
-            if not cap.isOpened():
-                cap.release()
-                cap = None
-        if cap is None:
-            cap = cv2.VideoCapture(info.index, cv2.CAP_DSHOW)
+        if _IS_MACOS:
+            cap = cv2.VideoCapture(info.index, cv2.CAP_AVFOUNDATION)
+        elif _IS_WINDOWS:
+            if info.msmf_index is not None:
+                cap = cv2.VideoCapture(info.msmf_index, cv2.CAP_MSMF)
+                if not cap.isOpened():
+                    cap.release()
+                    cap = None
+            if cap is None:
+                cap = cv2.VideoCapture(info.index, cv2.CAP_DSHOW)
+        else:
+            cap = cv2.VideoCapture(info.index)
         if cap.isOpened() and width and height:
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
@@ -54,7 +74,7 @@ def release(cap: cv2.VideoCapture):
 
 
 def _dshow_names() -> list[dict]:
-    if sys.platform != "win32":
+    if not _IS_WINDOWS:
         return []
     from ctypes import wintypes
 
@@ -121,26 +141,91 @@ def _dshow_names() -> list[dict]:
     return out
 
 
+def _ffmpeg_camera_names() -> list[dict]:
+    """Exact AVFoundation index order when ffmpeg happens to be installed."""
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        return []
+    try:
+        p = subprocess.run([exe, "-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", ""],
+                           capture_output=True, text=True, timeout=10)
+    except Exception:
+        return []
+    lines = (p.stderr or "") + (p.stdout or "")
+    out, video = [], False
+    for line in lines.splitlines():
+        low = line.lower()
+        if "avfoundation video devices" in low:
+            video = True
+            continue
+        if "avfoundation audio devices" in low:
+            video = False
+            continue
+        if not video:
+            continue
+        m = re.search(r"\[(\d+)\]\s+(.+?)\s*$", line)
+        if m:
+            name = m.group(2)
+            if "capture screen" in name.lower() or "screen capture" in name.lower():
+                continue  # AVFoundation screen input is not a camera
+            out.append({"FriendlyName": name, "DevicePath": "", "Index": int(m.group(1))})
+    return out
+
+
+def _mac_names() -> list[dict]:
+    if not _IS_MACOS:
+        return []
+    names = _ffmpeg_camera_names()
+    if names:
+        return names
+    try:
+        p = subprocess.run(["system_profiler", "SPCameraDataType", "-json"],
+                           capture_output=True, text=True, timeout=10)
+        data = json.loads(p.stdout or "{}")
+    except Exception:
+        return []
+    out = []
+    for i, cam in enumerate(data.get("SPCameraDataType", [])):
+        if not isinstance(cam, dict):
+            continue
+        out.append({"FriendlyName": cam.get("_name") or cam.get("spcamera_model-id") or f"Camera {i}",
+                    "DevicePath": cam.get("spcamera_unique-id", ""), "Index": i})
+    return out
+
+
+def _camera_names() -> list[dict]:
+    if _IS_WINDOWS:
+        return _dshow_names()
+    if _IS_MACOS:
+        return _mac_names()
+    return []
+
+
 def resolve_camera(index: int) -> CameraInfo:
-    names = _dshow_names()
-    mf = 0
-    for i, meta in enumerate(names):
-        if i == index:
-            return CameraInfo(i, meta.get("FriendlyName", f"Camera {i}"), meta.get("DevicePath", ""),
-                              msmf_index=mf if meta.get("DevicePath") else None)
-        if meta.get("DevicePath"):
-            mf += 1
+    names = _camera_names()
+    if _IS_WINDOWS:
+        mf = 0
+        for i, meta in enumerate(names):
+            if i == index:
+                return CameraInfo(i, meta.get("FriendlyName", f"Camera {i}"), meta.get("DevicePath", ""),
+                                  msmf_index=mf if meta.get("DevicePath") else None)
+            if meta.get("DevicePath"):
+                mf += 1
+    elif _IS_MACOS:
+        for pos, meta in enumerate(names):
+            if int(meta.get("Index", pos)) == index:
+                return CameraInfo(index, meta.get("FriendlyName", f"Camera {index}"), meta.get("DevicePath", ""))
     return CameraInfo(index, f"Camera {index}")
 
 
 def discover_cameras(probe: bool = True, max_index: int = 8, skip: set[int] | None = None) -> list[CameraInfo]:
-    names = _dshow_names()
+    names = _camera_names()
     skip = skip or set()
-    count = len(names) if names else max_index
+    entries = names if names else [{} for _ in range(max_index)]
     cams: list[CameraInfo] = []
     mf = 0
-    for i in range(count):
-        meta = names[i] if i < len(names) else {}
+    for pos, meta in enumerate(entries):
+        i = int(meta.get("Index", pos))
         info = CameraInfo(i, meta.get("FriendlyName", f"Camera {i}"), meta.get("DevicePath", ""))
         if info.path:
             info.msmf_index = mf

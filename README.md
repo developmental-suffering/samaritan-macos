@@ -15,15 +15,38 @@ Gotham.bat --images C:\photos               photos for the image lab
 Gotham.bat --windowed                       borderless window instead of fullscreen
 ```
 
+On macOS use `./Gotham.command` (or double-click `Gotham.command` / `Gotham.app`) with the same arguments, for
+example `./Gotham.command --camera 0`.
+
 Setup (Windows, Python 3.12, a DirectX 12 GPU):
 
 ```
 setup.bat
 ```
 
-It creates the environment, installs the packages, downloads every model from its official source (each checked
-against a fixed SHA-256) and builds the GothamFaces model files. The build step uses a temporary environment that is
-removed afterwards. About 1.2 GB of downloads; run it again at any time to repair a missing or damaged file.
+Setup (macOS 14+, Apple Silicon, Python 3.12):
+
+```
+./setup-macos.sh
+```
+
+`setup-macos.sh` creates `.venv`, installs the pinned packages, then downloads every model from its official source
+(each checked against a fixed SHA-256) and builds the GothamFaces model files. The build step uses a temporary
+environment that is removed afterwards. About 1.2 GB of downloads; run it again at any time to repair a missing or
+damaged file. The pinned mediapipe wheel is arm64 only, so this macOS build requires Apple Silicon.
+
+Both setup scripts are equivalent: `setup.bat` on Windows, `setup-macos.sh` (or double-click `setup-macos.command`)
+on macOS.
+
+macOS notes:
+
+- Inference uses ONNX Runtime's CoreML provider (Neural Engine/GPU) and falls back to CPU automatically. Set
+  `GOTHAM_FORCE_CPU=1` to force the CPU provider.
+- Camera discovery uses AVFoundation and lists devices by their real names, like the DirectShow path on Windows.
+- The first camera use triggers a macOS permission prompt. Allow **Gotham** (when launched from `Gotham.app`) or
+  **Terminal** (when launched from `Gotham.command`) in *System Settings → Privacy & Security → Camera*.
+- QtWebEngine uses Metal by default on macOS; set `GOTHAM_WEB_GPU=0` to force software rendering.
+- Data is stored in `~/Library/Application Support/Gotham` instead of `%LOCALAPPDATA%\Gotham`.
 
 ## What it does
 
@@ -50,7 +73,9 @@ Local commands: `:web` `:mesh` `:contours` `:eyes` `:gaze` `:pose` `:trails` `:l
 
 ## Face memory
 
-Stored in `%LOCALAPPDATA%\Gotham\memory`, encrypted with Windows DPAPI (readable only by this Windows user).
+Stored in `%LOCALAPPDATA%\Gotham\memory` on Windows and `~/Library/Application Support/Gotham/memory` on macOS.
+Windows encrypts with DPAPI (readable only by this Windows user); macOS encrypts with AES-256-GCM using a
+per-user key stored in a `0600` file (`vault.key`).
 
 - Sightings are visits: fragments of one person on one camera less than 60 s apart are one visit.
 - Stored views that clearly show someone else are removed when memory opens; each profile page shows how well
@@ -71,7 +96,8 @@ i7-12700KF + RX 7600 XT, 480 stored profiles, 1280×720 crowd video:
 ## Development
 
 ```
-.venv\Scripts\python -m unittest discover -s tests -t .
+.venv\Scripts\python -m unittest discover -s tests -t .      Windows
+.venv/bin/python -m unittest discover -s tests -t .          macOS
 ```
 
 `tools/compare_recognisers.py` benchmarks recognition on LFW pairs; `tools/make_batch_arcface.py` and

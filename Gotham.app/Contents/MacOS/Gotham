@@ -1,0 +1,10 @@
+#!/bin/bash
+# Finder launcher. Keeps the Python process inside this app bundle so macOS
+# attributes the camera-permission prompt to "Gotham" rather than Terminal.
+APP_DIR="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$APP_DIR"
+if [ ! -x .venv/bin/python ]; then
+  osascript -e 'display dialog "Gotham is not set up yet.\n\nRun setup-macos.command in the Gotham folder first." with title "Gotham" buttons {"OK"} default button "OK"' >/dev/null 2>&1 || true
+  exit 1
+fi
+exec .venv/bin/python -m gotham

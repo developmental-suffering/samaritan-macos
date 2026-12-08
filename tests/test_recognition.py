@@ -161,7 +161,7 @@ class TestGpuRunSafety(unittest.TestCase):
         a = Session(Path(__file__).resolve().parent.parent / "models" / "w600k_r50_batch.onnx")
         b = Session(Path(__file__).resolve().parent.parent / "models" / "det_10g.onnx")
         if not (a.on_gpu and b.on_gpu):
-            self.skipTest("no DirectML")
+            self.skipTest("no GPU execution provider (DirectML/CoreML)")
         self.assertIs(a._lock, b._lock)
         x = np.zeros((8, 3, 112, 112), np.float32)
         y = np.zeros((1, 3, 640, 640), np.float32)

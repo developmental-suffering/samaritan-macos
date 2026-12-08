@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import sys
 import threading
 from pathlib import Path
 
@@ -10,10 +12,31 @@ import onnxruntime as ort
 log = logging.getLogger(__name__)
 ort.set_default_logger_severity(3)
 
-_DML = "DmlExecutionProvider"
 _CPU = "CPUExecutionProvider"
 _GPU_LOCK = threading.Lock()
 _KEEP_ALIVE: list = []
+
+# Windows uses DirectML; Apple Silicon (and Intel Macs) use the CoreML
+# execution provider shipped in the regular onnxruntime wheel.
+_ACCELERATORS = (
+    ("DmlExecutionProvider", "dml"),
+    ("CoreMLExecutionProvider", "coreml"),
+)
+
+
+def _gpu_candidates() -> list[tuple[str, str]]:
+    if os.environ.get("GOTHAM_FORCE_CPU") == "1":
+        return []
+    available = set(ort.get_available_providers())
+    if sys.platform == "win32":
+        order = ("DmlExecutionProvider", "CoreMLExecutionProvider")
+    elif sys.platform == "darwin":
+        order = ("CoreMLExecutionProvider", "DmlExecutionProvider")
+    else:
+        order = ("CUDAExecutionProvider", "DmlExecutionProvider", "CoreMLExecutionProvider")
+    label = {p: a for p, a in _ACCELERATORS}
+    label.setdefault("CUDAExecutionProvider", "cuda")
+    return [(p, label[p]) for p in order if p in available]
 
 
 class Session:
@@ -21,38 +44,45 @@ class Session:
         self.path = Path(path)
         self._lock = threading.Lock()
         self.provider = _CPU
+        self.accelerator = "cpu"
         self.sess = None
         errors = []
-        if prefer_gpu and _DML in ort.get_available_providers():
-            try:
-                so = ort.SessionOptions()
-                so.log_severity_level = 3
-                so.enable_mem_pattern = False
-                so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-                so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
-                self.sess = ort.InferenceSession(str(self.path), so, providers=[_DML, _CPU])
-                self.provider = self.sess.get_providers()[0]
-            except Exception as e:
-                errors.append(repr(e))
-                self.sess = None
+        if prefer_gpu:
+            for provider, accelerator in _gpu_candidates():
+                try:
+                    so = ort.SessionOptions()
+                    so.log_severity_level = 3
+                    so.enable_mem_pattern = False
+                    so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+                    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+                    self.sess = ort.InferenceSession(str(self.path), so, providers=[provider, _CPU])
+                    self.provider = self.sess.get_providers()[0]
+                    if self.provider == provider:
+                        self.accelerator = accelerator
+                        break
+                    self.sess = None
+                except Exception as e:
+                    errors.append(repr(e))
+                    self.sess = None
         if self.sess is None:
             so = ort.SessionOptions()
             so.log_severity_level = 3
             so.intra_op_num_threads = 4
             self.sess = ort.InferenceSession(str(self.path), so, providers=[_CPU])
             self.provider = _CPU
+            self.accelerator = "cpu"
             if errors:
                 log.warning("GPU session failed for %s: %s", self.path.name, errors)
         self.input_name = self.sess.get_inputs()[0].name
         self.input_shape = self.sess.get_inputs()[0].shape
         self.output_names = [o.name for o in self.sess.get_outputs()]
-        if self.provider == _DML:
+        if self.on_gpu:
             self._lock = _GPU_LOCK
             _KEEP_ALIVE.append(self.sess)
 
     @property
     def on_gpu(self) -> bool:
-        return self.provider == _DML
+        return self.provider != _CPU
 
     def run(self, x: np.ndarray) -> list[np.ndarray]:
         with self._lock:

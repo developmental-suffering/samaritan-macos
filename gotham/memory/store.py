@@ -21,8 +21,8 @@ VISIT_GAP = 60.0
 def default_dir() -> Path:
     if os.environ.get("GOTHAM_MEMORY_DIR"):
         return Path(os.environ["GOTHAM_MEMORY_DIR"])
-    base = Path(os.environ.get("LOCALAPPDATA", Path.home()))
-    return base / "Gotham" / "memory"
+    from ..paths import memory_dir
+    return memory_dir()
 
 
 def yaw_bin(yaw: float) -> int:

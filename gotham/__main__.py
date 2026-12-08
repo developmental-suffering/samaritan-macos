@@ -2,13 +2,27 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 
 from . import config
+from .paths import app_data_dir
 
 
 def _gpu_name() -> str:
+    if sys.platform == "darwin":
+        try:
+            out = subprocess.run(["system_profiler", "SPDisplaysDataType"],
+                                 capture_output=True, text=True, timeout=5).stdout
+            m = re.search(r"Chipset Model:\s*(.+)", out)
+            if m:
+                return m.group(1).strip().upper()[:26]
+        except Exception:
+            pass
+        return "APPLE GPU"
+    if sys.platform != "win32":
+        return "CPU"
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command",
                               "(Get-CimInstance Win32_VideoController | Select-Object -First 1).Name"],
@@ -25,7 +39,7 @@ def _install_crash_log():
     import traceback
     from pathlib import Path
 
-    d = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Gotham"
+    d = app_data_dir()
     d.mkdir(parents=True, exist_ok=True)
     f = open(d / "gotham.log", "a", buffering=1, encoding="utf-8")
     f.write(f"\n==== start {datetime.datetime.now():%Y-%m-%d %H:%M:%S} pid {os.getpid()}\n")
@@ -59,11 +73,17 @@ def main(argv=None):
     ap.add_argument("--script", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
 
-    gpu = "" if os.environ.get("GOTHAM_WEB_GPU") == "1" else "--disable-gpu --disable-gpu-compositing "
+    # Windows keeps QtWebEngine on software rendering by default (it shares the
+    # GPU with DirectML). macOS defaults to the Metal compositor, which is much
+    # smoother on Retina displays; set GOTHAM_WEB_GPU=0 to force software.
+    web_gpu = os.environ.get("GOTHAM_WEB_GPU")
+    if web_gpu is None:
+        web_gpu = "1" if sys.platform == "darwin" else "0"
+    gpu = "" if web_gpu == "1" else "--disable-gpu --disable-gpu-compositing "
+    occlusion = "--disable-features=CalculateNativeWinOcclusion" if sys.platform == "win32" else ""
     os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS",
                           gpu + "--enable-logging=stderr --log-level=2 --disable-background-timer-throttling "
-                          "--disable-renderer-backgrounding --disable-backgrounding-occluded-windows "
-                          "--disable-features=CalculateNativeWinOcclusion")
+                          "--disable-renderer-backgrounding --disable-backgrounding-occluded-windows " + occlusion)
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication

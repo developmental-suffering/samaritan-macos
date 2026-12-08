@@ -68,12 +68,17 @@ def download(url: str, dest: Path, digest: str):
 
 
 def build_env(where: Path) -> Path:
-    py = where / "Scripts" / "python.exe"
+    py = where / "Scripts" / "python.exe" if os.name == "nt" else where / "bin" / "python"
     if not py.exists():
         print("  creating build environment (one-time, removed afterwards)")
         subprocess.run([sys.executable, "-m", "venv", str(where)], check=True)
         pip = [str(py), "-m", "pip", "install", "-q", "--disable-pip-version-check"]
-        subprocess.run(pip + ["torch", "--index-url", "https://download.pytorch.org/whl/cpu"], check=True)
+        if sys.platform == "darwin":
+            # The PyTorch CPU index only carries Linux/Windows wheels; macOS
+            # wheels (Universal/arm64) live on PyPI.
+            subprocess.run(pip + ["torch"], check=True)
+        else:
+            subprocess.run(pip + ["torch", "--index-url", "https://download.pytorch.org/whl/cpu"], check=True)
         subprocess.run(pip + BUILD_PACKAGES, check=True)
     return py
 

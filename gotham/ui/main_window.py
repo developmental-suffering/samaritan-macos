@@ -232,7 +232,7 @@ class MainWindow(QMainWindow):
         from ..config import YUNET_MODEL
         from ..inference.models import make_detector, make_embedder
         s1 = shared_session(YUNET_MODEL)
-        emit("line", f"+0.1/{'dml' if s1.on_gpu else 'cpu'}  {s1.provider}", 0)
+        emit("line", f"+0.1/{s1.accelerator}  {s1.provider}", 0)
         emit("load", "resources.models.gothamfaces", 20)
         import numpy as np
         s1.run(np.zeros((1, 3, 640, 640), np.float32))
@@ -838,9 +838,11 @@ class MainWindow(QMainWindow):
     def _system(self) -> dict:
         prov = next((f.provider for f in self.hub.feeds.values() if f.provider), "")
         up = int(time.time() - self.hub.started)
+        label = ("DIRECTML" if "Dml" in prov else "COREML" if "CoreML" in prov else
+                 "CUDA" if "CUDA" in prov else "CPU" if prov else "IDLE")
         return {"cpu": f"{psutil.cpu_percent(None):.0f}", "ram": f"{psutil.virtual_memory().percent:.0f}",
                 "proc": f"{self._proc.memory_info().rss / 2**20:.0f}",
-                "provider": "DIRECTML" if "Dml" in prov else ("CPU" if prov else "IDLE"),
+                "provider": label,
                 "gpu": self.args.gpu_name,
                 "observer": ("BUSY" if self.observer.busy else "READY" if self.observer.provider != "none" else "NO KEY")
                 + (f" · ${self.observer.spent:.4f}" if self.observer.spent else ""),

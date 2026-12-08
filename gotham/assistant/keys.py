@@ -5,10 +5,11 @@ import os
 from pathlib import Path
 
 from ..memory import secure
+from ..paths import app_data_dir
 
 
 def _path() -> Path:
-    d = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Gotham"
+    d = app_data_dir()
     d.mkdir(parents=True, exist_ok=True)
     return d / "keys.bin"
 
