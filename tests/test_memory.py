@@ -34,6 +34,8 @@ def run_session(store, video=DATA / "tracking_synth.mp4"):
 class TestMemory(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from tests import warm_models
+        warm_models()
         cls.an = FaceAnalyzer()
         cls.emb = make_embedder()
         cls.s = AnalysisSettings(threshold=None, small_faces=True, max_landmark_faces=64, min_landmark_size=16)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 import cv2
 import numpy as np
 
@@ -15,6 +17,12 @@ NAME = "arcface_w600k_r50"
 
 def available() -> bool:
     return ARCFACE_MODEL.exists()
+
+
+def batch_model_path(prefer_fp16: bool | None = None):
+    if prefer_fp16 is None:
+        prefer_fp16 = sys.platform == "win32"
+    return ARCFACE_BATCH_FP16 if prefer_fp16 and ARCFACE_BATCH_FP16.exists() else ARCFACE_BATCH_MODEL
 
 
 class ArcFaceEmbedder:

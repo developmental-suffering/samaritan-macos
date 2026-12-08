@@ -25,6 +25,11 @@ def run_until_end(hub, feed, timeout=40):
 
 
 class TestTransit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests import warm_models
+        warm_models()
+
     def test_person_walks_from_feed1_to_feed2(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

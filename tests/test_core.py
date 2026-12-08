@@ -16,6 +16,11 @@ VIDEO = Path(__file__).parent / "data" / "tracking_synth.mp4"
 
 
 class TestCorePipeline(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests import warm_models
+        warm_models()
+
     def test_file_feed_end_to_end(self):
         import tempfile
         from gotham.memory.store import MemoryStore

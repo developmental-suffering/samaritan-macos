@@ -42,6 +42,8 @@ macOS notes:
 
 - Inference uses ONNX Runtime's CoreML provider (Neural Engine/GPU) and falls back to CPU automatically. Set
   `GOTHAM_FORCE_CPU=1` to force the CPU provider.
+- macOS uses the FP32 GothamFaces graphs: CoreML runs them several times faster than the FP16 files, which Windows
+  keeps using with DirectML.
 - Camera discovery uses AVFoundation and lists devices by their real names, like the DirectShow path on Windows.
 - The first camera use triggers a macOS permission prompt. Allow **Gotham** (when launched from `Gotham.app`) or
   **Terminal** (when launched from `Gotham.command`) in *System Settings → Privacy & Security → Camera*.

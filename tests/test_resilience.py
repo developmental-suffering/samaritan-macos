@@ -14,6 +14,11 @@ VIDEO = Path(__file__).parent / "data" / "tracking_synth.mp4"
 
 
 class TestResilience(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tests import warm_models
+        warm_models()
+
     def test_feed_survives_intermittent_faults(self):
         real = pipeline.FaceAnalyzer.analyze
         calls = {"n": 0}

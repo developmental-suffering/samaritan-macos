@@ -102,11 +102,15 @@ def shared_session(path: Path, prefer_gpu: bool = True) -> Session:
 
 
 def run_batched(session, blob: np.ndarray, size: int = 8) -> np.ndarray:
+    # Keep GPU batches at a fixed shape: CoreML otherwise recompiles its graph
+    # every time the number of visible faces changes, which costs seconds per
+    # frame. CPU is faster without the padding.
+    pad = getattr(session, "accelerator", "cpu") != "cpu"
     out = []
     for i in range(0, len(blob), size):
         b = blob[i:i + size]
         n = len(b)
-        if n < size:
+        if pad and n < size:
             b = np.concatenate([b, np.zeros((size - n,) + b.shape[1:], np.float32)])
         out.append(session.run(b)[0][:n])
     return np.concatenate(out).astype(np.float32)

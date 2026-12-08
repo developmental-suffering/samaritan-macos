@@ -15,8 +15,7 @@ class GothamFaces:
     FLIP_MAX = 4
 
     def __init__(self):
-        a = arcface.ARCFACE_BATCH_FP16 if arcface.ARCFACE_BATCH_FP16.exists() else arcface.ARCFACE_BATCH_MODEL
-        self._a = shared_session(a)
+        self._a = shared_session(arcface.batch_model_path())
         self._b = shared_session(adaface.model_path())
         self.session = self._a
         self._exact: dict = {}
